@@ -1,0 +1,57 @@
+name: Windows-CI-Validation
+on:
+  workflow_dispatch:
+
+jobs:
+  validate-environment:
+    runs-on: windows-latest
+    timeout-minutes: 360 # Maximum allowed time
+
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@v4
+
+      - name: Configure Tailscale
+        uses: tailscale/github-action@v2
+        with:
+          oauth-client-id: ${{ secrets.TS_OAUTH_CLIENT_ID }}
+          oauth-secret: ${{ secrets.TS_OAUTH_SECRET }}
+          tags: tag:ci
+
+      - name: Enable Remote Management
+        shell: pwsh
+        run: |
+          # Enable RDP
+          Set-ItemProperty -Path 'HKLM:\System\CurrentControlSet\Control\Terminal Server' -Name "fDenyTSConnections" -Value 0
+          Enable-NetFirewallRule -DisplayGroup "Remote Desktop"
+          Set-ItemProperty -Path 'HKLM:\System\CurrentControlSet\Control\Terminal Server\WinStations\RDP-Tcp' -Name "UserAuthentication" -Value 1
+
+      - name: Create Validation User
+        shell: pwsh
+        run: |
+          $Username = "StandardUser"
+          $Password = "TestPassword123!" # Change this or use a secret!
+          
+          $SecurePassword = ConvertTo-SecureString $Password -AsPlainText -Force
+          New-LocalUser -Name $Username -Password $SecurePassword -FullName "CI Validation Account"
+          Add-LocalGroupMember -Group "Administrators" -Member $Username
+          Add-LocalGroupMember -Group "Remote Desktop Users" -Member $Username
+          
+          Write-Host "-------------------------------------------------------"
+          Write-Host "USER: $Username"
+          Write-Host "PASS: $Password"
+          Write-Host "-------------------------------------------------------"
+
+      - name: Environment Keep-Alive
+        shell: pwsh
+        run: |
+          $IpAddress = tailscale ip -4
+          Write-Host "Connection Target: $IpAddress"
+          Write-Host "The environment is ready. Monitoring for 6 hours..."
+          
+          # This loop keeps the runner alive
+          $totalSeconds = 21600 # 6 Hours
+          for ($i = 0; $i -lt $totalSeconds; $i += 60) {
+              Write-Host "Validation in progress... Time elapsed: $($i/60) minutes"
+              Start-Sleep -Seconds 60
+          }
